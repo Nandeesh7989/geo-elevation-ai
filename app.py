@@ -1,75 +1,54 @@
-import streamlit as st
+import os
+import threading
+import time
+import socket
 import requests
 import pandas as pd
-from groq import Groq
+import streamlit as st
+import uvicorn
+from backend import app as fastapi_app
+
+BACKEND_HOST = "127.0.0.1"
+BACKEND_PORT = 8000
+BACKEND_URL = f"http://{BACKEND_HOST}:{BACKEND_PORT}"
+
+def is_port_open(host, port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        return s.connect_ex((host, port)) == 0
+
+def start_fastapi():
+    os.environ["GROQ_API_KEY"] = st.secrets.get("GROQ_API_KEY", os.getenv("GROQ_API_KEY", ""))
+    uvicorn.run(fastapi_app, host=BACKEND_HOST, port=BACKEND_PORT, log_level="warning")
+
+@st.cache_resource
+def ensure_backend_running():
+    if not is_port_open(BACKEND_HOST, BACKEND_PORT):
+        thread = threading.Thread(target=start_fastapi, daemon=True)
+        thread.start()
+        for _ in range(25):
+            if is_port_open(BACKEND_HOST, BACKEND_PORT):
+                break
+            time.sleep(0.2)
+    return True
 
 st.set_page_config(page_title="Geo Elevation AI", page_icon="📍", layout="centered")
 
-st.title("📍 Geo Location & Elevation AI")
-st.caption("Find Latitude, Longitude & Sea-Level Height with AI Insights")
-
-api_key = st.secrets.get("GROQ_API_KEY", "")
+api_key = st.secrets.get("GROQ_API_KEY", os.getenv("GROQ_API_KEY", ""))
 if not api_key:
     st.error("GROQ_API_KEY is not configured in Streamlit Secrets.")
     st.stop()
 
-client = Groq(api_key=api_key)
+ensure_backend_running()
 
-@st.cache_data(ttl=300)
-def get_available_model(_client):
-    models = _client.models.list()
-    all_ids = [m.id for m in models.data]
-    skip_words = ("whisper", "tts", "orpheus", "guard", "embed", "arabic", "playai")
-    chat_models = [m for m in all_ids if not any(w in m.lower() for w in skip_words)]
-    preferred = [
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "openai/gpt-oss-120b",
-        "openai/gpt-oss-20b",
-        "qwen/qwen3-32b",
-        "meta-llama/llama-4-scout-17b-16e-instruct",
-        "gemma2-9b-it",
-        "mixtral-8x7b-32768",
-    ]
-    for m in preferred:
-        if m in chat_models:
-            return m
-    return chat_models[0] if chat_models else None
+st.title("📍 Geo Location & Elevation AI")
+st.caption("Powered by FastAPI + Groq LLM + Streamlit")
 
-active_model = get_available_model(client)
-if not active_model:
-    st.error("No chat models are available for this Groq API key.")
-    st.stop()
-
-st.caption(f"Using model: `{active_model}`")
-
-def fetch_geo_data(place_name: str):
-    geo_url = "https://geocoding-api.open-meteo.com/v1/search"
-    geo_res = requests.get(geo_url, params={"name": place_name, "count": 1}, timeout=15)
-    geo_res.raise_for_status()
-    geo_json = geo_res.json()
-
-    if not geo_json.get("results"):
-        return None
-
-    top = geo_json["results"][0]
-    lat = top["latitude"]
-    lon = top["longitude"]
-
-    elev_url = "https://api.open-meteo.com/v1/elevation"
-    elev_res = requests.get(elev_url, params={"latitude": lat, "longitude": lon}, timeout=15)
-    elev_res.raise_for_status()
-    elev_json = elev_res.json()
-    elevation = elev_json["elevation"][0] if elev_json.get("elevation") else top.get("elevation", 0.0)
-
-    return {
-        "name": top.get("name", place_name),
-        "admin1": top.get("admin1", ""),
-        "country": top.get("country", ""),
-        "latitude": lat,
-        "longitude": lon,
-        "elevation_m": elevation
-    }
+try:
+    health = requests.get(f"{BACKEND_URL}/", timeout=5)
+    if health.status_code == 200:
+        st.success("FastAPI Backend: Connected", icon="✅")
+except Exception:
+    st.warning("FastAPI Backend is starting, please wait a moment and try again.")
 
 tab1, tab2 = st.tabs(["Place Finder", "Ask Geography AI"])
 
@@ -80,33 +59,18 @@ with tab1:
         if not place_name.strip():
             st.warning("Please enter a place name.")
         else:
-            with st.spinner("Fetching coordinates and AI insight..."):
+            with st.spinner("Calling FastAPI backend..."):
                 try:
-                    data = fetch_geo_data(place_name)
-                    if not data:
-                        st.error(f"Place '{place_name}' not found.")
-                    else:
-                        prompt = (
-                            f"Place: {data['name']}, {data['admin1']}, {data['country']}\n"
-                            f"Latitude: {data['latitude']}\n"
-                            f"Longitude: {data['longitude']}\n"
-                            f"Elevation above sea level: {data['elevation_m']} meters\n\n"
-                            "Give a concise summary covering:\n"
-                            "1. Terrain/altitude characteristic based on this sea-level height\n"
-                            "2. Climate or geographic significance\n"
-                            "3. One interesting fact or travel tip"
-                        )
-                        completion = client.chat.completions.create(
-                            model=active_model,
-                            messages=[
-                                {"role": "system", "content": "You are a concise geography and elevation assistant."},
-                                {"role": "user", "content": prompt}
-                            ],
-                            temperature=0.5,
-                            max_tokens=300
-                        )
-
+                    response = requests.post(
+                        f"{BACKEND_URL}/geo-info",
+                        json={"place_name": place_name},
+                        timeout=30
+                    )
+                    if response.status_code == 200:
+                        data = response.json()
                         st.subheader(f"{data['name']}, {data['admin1']} ({data['country']})")
+                        st.caption(f"Model: `{data.get('model', 'unknown')}`")
+
                         col1, col2, col3 = st.columns(3)
                         col1.metric("Latitude", f"{data['latitude']:.4f}°")
                         col2.metric("Longitude", f"{data['longitude']:.4f}°")
@@ -116,9 +80,11 @@ with tab1:
                         st.map(map_df, zoom=10)
 
                         st.markdown("### AI Geographic Insight")
-                        st.markdown(completion.choices[0].message.content)
+                        st.markdown(data["ai_insight"])
+                    else:
+                        st.error(response.json().get("detail", response.text))
                 except Exception as e:
-                    st.error(f"Error: {str(e)}")
+                    st.error(f"Error connecting to FastAPI: {str(e)}")
 
 with tab2:
     st.subheader("Ask Anything About Places, Coordinates & Elevation")
@@ -127,17 +93,18 @@ with tab2:
         if not user_prompt.strip():
             st.warning("Please enter a question.")
         else:
-            with st.spinner("Thinking..."):
+            with st.spinner("Calling FastAPI backend..."):
                 try:
-                    completion = client.chat.completions.create(
-                        model=active_model,
-                        messages=[
-                            {"role": "system", "content": "You are a helpful geography AI assistant. Keep answers clear and brief."},
-                            {"role": "user", "content": user_prompt}
-                        ],
-                        temperature=0.6,
-                        max_tokens=300
+                    response = requests.post(
+                        f"{BACKEND_URL}/ask-llm",
+                        json={"prompt": user_prompt},
+                        timeout=30
                     )
-                    st.markdown(completion.choices[0].message.content)
+                    if response.status_code == 200:
+                        res = response.json()
+                        st.caption(f"Model: `{res.get('model', 'unknown')}`")
+                        st.markdown(res["response"])
+                    else:
+                        st.error(response.json().get("detail", response.text))
                 except Exception as e:
-                    st.error(f"Error: {str(e)}")
+                    st.error(f"Error connecting to FastAPI: {str(e)}")
