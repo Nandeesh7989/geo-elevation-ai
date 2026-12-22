@@ -31,6 +31,31 @@ def ensure_backend_running():
             time.sleep(0.2)
     return True
 
+def get_altitude_tier(elevation_m):
+    if elevation_m < 100:
+        return "Coastal / Lowland", "#38bdf8"
+    elif elevation_m < 600:
+        return "Plains / Plateau Base", "#34d399"
+    elif elevation_m < 1500:
+        return "Upland / Mild Hills", "#fbbf24"
+    elif elevation_m < 2500:
+        return "Hill Station", "#a78bfa"
+    else:
+        return "High Altitude / Alpine", "#f87171"
+
+def render_metric_card(label, value, sub=""):
+    sub_html = f'<div class="metric-sub">{sub}</div>' if sub else ""
+    st.markdown(
+        f"""
+        <div class="metric-card">
+            <div class="metric-label">{label}</div>
+            <div class="metric-value">{value}</div>
+            {sub_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 st.set_page_config(page_title="Geo Elevation AI", page_icon="📍", layout="centered")
 
 api_key = st.secrets.get("GROQ_API_KEY", os.getenv("GROQ_API_KEY", ""))
@@ -56,7 +81,7 @@ st.markdown(
     <style>
         @keyframes pulse {{
             0% {{ box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); }}
-            70% {{ box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }}
+            70% {{ box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }}
             100% {{ box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }}
         }}
         .hero-header {{
@@ -68,16 +93,16 @@ st.markdown(
             margin-bottom: 4px;
         }}
         .hero-title {{
-            font-size: 2rem;
-            font-weight: 700;
-            letter-spacing: -0.02em;
+            font-size: 2.1rem;
+            font-weight: 800;
+            letter-spacing: -0.03em;
             margin: 0;
         }}
         .status-pill {{
             display: inline-flex;
             align-items: center;
             gap: 7px;
-            padding: 5px 12px;
+            padding: 5px 13px;
             border-radius: 999px;
             background: {bg_color};
             border: 1px solid {border_color};
@@ -95,28 +120,42 @@ st.markdown(
         .metric-card {{
             background: rgba(128, 128, 128, 0.07);
             border: 1px solid rgba(128, 128, 128, 0.18);
-            border-radius: 14px;
-            padding: 16px 18px;
+            border-radius: 16px;
+            padding: 16px 14px;
             text-align: center;
             backdrop-filter: blur(8px);
             margin-bottom: 12px;
         }}
         .metric-label {{
-            font-size: 12px;
+            font-size: 11px;
             text-transform: uppercase;
-            letter-spacing: 0.06em;
+            letter-spacing: 0.08em;
             opacity: 0.65;
             margin-bottom: 4px;
         }}
         .metric-value {{
-            font-size: 1.55rem;
+            font-size: 1.5rem;
             font-weight: 700;
             letter-spacing: -0.02em;
+        }}
+        .metric-sub {{
+            font-size: 11px;
+            opacity: 0.6;
+            margin-top: 2px;
+        }}
+        .tier-badge {{
+            display: inline-block;
+            padding: 4px 11px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 10px;
+            border: 1px solid rgba(128, 128, 128, 0.25);
         }}
         .insight-box {{
             background: rgba(128, 128, 128, 0.05);
             border: 1px solid rgba(128, 128, 128, 0.16);
-            border-radius: 14px;
+            border-radius: 16px;
             padding: 18px 20px;
             margin-top: 10px;
         }}
@@ -139,26 +178,39 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.caption("Explore latitude, longitude, sea-level height, and AI geographic insights.")
+st.caption("Discover exact latitude, longitude, sea-level elevation, and AI-powered terrain insights.")
 
 if "selected_place" not in st.session_state:
-    st.session_state.selected_place = "Tirupati"
+    st.session_state.selected_place = "Munnar"
+if "history" not in st.session_state:
+    st.session_state.history = []
 
-tab1, tab2 = st.tabs(["Place Finder", "Ask Geography AI"])
+tab1, tab2, tab3 = st.tabs(["Place Finder", "Compare Elevation", "Ask Geography AI"])
 
 with tab1:
-    st.caption("Quick pick")
-    q1, q2, q3, q4 = st.columns(4)
-    if q1.button("Tirupati", use_container_width=True):
-        st.session_state.selected_place = "Tirupati"
-    if q2.button("Ooty", use_container_width=True):
-        st.session_state.selected_place = "Ooty"
-    if q3.button("Leh", use_container_width=True):
+    st.caption("Nature & Hill Stations")
+    n1, n2, n3, n4 = st.columns(4)
+    if n1.button("Munnar", use_container_width=True):
+        st.session_state.selected_place = "Munnar"
+    if n2.button("Coorg", use_container_width=True):
+        st.session_state.selected_place = "Coorg"
+    if n3.button("Leh", use_container_width=True):
         st.session_state.selected_place = "Leh"
-    if q4.button("Hyderabad", use_container_width=True):
-        st.session_state.selected_place = "Hyderabad"
+    if n4.button("Manali", use_container_width=True):
+        st.session_state.selected_place = "Manali"
 
-    place_name = st.text_input("Enter a city or place name", value=st.session_state.selected_place)
+    st.caption("Pleasant Climate & Regions")
+    c1, c2, c3, c4 = st.columns(4)
+    if c1.button("Bengaluru", use_container_width=True):
+        st.session_state.selected_place = "Bengaluru"
+    if c2.button("Araku Valley", use_container_width=True):
+        st.session_state.selected_place = "Araku Valley"
+    if c3.button("Rayalaseema", use_container_width=True):
+        st.session_state.selected_place = "Kurnool"
+    if c4.button("Ooty", use_container_width=True):
+        st.session_state.selected_place = "Ooty"
+
+    place_name = st.text_input("Enter any city, hill station, or place", value=st.session_state.selected_place)
     st.session_state.selected_place = place_name
 
     if st.button("Get Location & Elevation", type="primary", use_container_width=True):
@@ -174,25 +226,29 @@ with tab1:
                     )
                     if response.status_code == 200:
                         data = response.json()
+                        elev_m = data["elevation_m"]
+                        elev_ft = round(elev_m * 3.28084, 1)
+                        tier_label, tier_color = get_altitude_tier(elev_m)
+
+                        entry = f"{data['name']} ({elev_m} m)"
+                        if entry not in st.session_state.history:
+                            st.session_state.history.insert(0, entry)
+                            st.session_state.history = st.session_state.history[:5]
+
                         st.markdown(f"### {data['name']}, {data['admin1']} ({data['country']})")
-                        st.caption(f"Model: `{data.get('model', 'unknown')}`")
+                        st.markdown(
+                            f'<span class="tier-badge" style="color:{tier_color};background:rgba(128,128,128,0.08);">{tier_label}</span>',
+                            unsafe_allow_html=True,
+                        )
+                        st.caption(f"AI Model: `{data.get('model', 'unknown')}`")
 
                         col1, col2, col3 = st.columns(3)
                         with col1:
-                            st.markdown(
-                                f'<div class="metric-card"><div class="metric-label">Latitude</div><div class="metric-value">{data["latitude"]:.4f}°</div></div>',
-                                unsafe_allow_html=True,
-                            )
+                            render_metric_card("Latitude", f"{data['latitude']:.4f}°", "North / South")
                         with col2:
-                            st.markdown(
-                                f'<div class="metric-card"><div class="metric-label">Longitude</div><div class="metric-value">{data["longitude"]:.4f}°</div></div>',
-                                unsafe_allow_html=True,
-                            )
+                            render_metric_card("Longitude", f"{data['longitude']:.4f}°", "East / West")
                         with col3:
-                            st.markdown(
-                                f'<div class="metric-card"><div class="metric-label">Sea-Level Height</div><div class="metric-value">{data["elevation_m"]} m</div></div>',
-                                unsafe_allow_html=True,
-                            )
+                            render_metric_card("Sea-Level Height", f"{elev_m} m", f"{elev_ft} ft above MSL")
 
                         map_df = pd.DataFrame({"lat": [data["latitude"]], "lon": [data["longitude"]]})
                         st.map(map_df, zoom=10)
@@ -206,9 +262,46 @@ with tab1:
                 except Exception as e:
                     st.error(f"Error connecting to FastAPI: {str(e)}")
 
+    if st.session_state.history:
+        st.caption("Recent searches: " + " · ".join(st.session_state.history))
+
 with tab2:
+    st.subheader("Compare Two Places Side-by-Side")
+    col_a, col_b = st.columns(2)
+    place_a = col_a.text_input("First place", value="Ooty", key="cmp_a")
+    place_b = col_b.text_input("Second place", value="Bengaluru", key="cmp_b")
+
+    if st.button("Compare Elevations", type="primary", use_container_width=True):
+        with st.spinner("Comparing via FastAPI..."):
+            try:
+                res_a = requests.post(f"{BACKEND_URL}/geo-info", json={"place_name": place_a}, timeout=30)
+                res_b = requests.post(f"{BACKEND_URL}/geo-info", json={"place_name": place_b}, timeout=30)
+                if res_a.status_code == 200 and res_b.status_code == 200:
+                    da, db = res_a.json(), res_b.json()
+                    diff = abs(da["elevation_m"] - db["elevation_m"])
+                    higher = da["name"] if da["elevation_m"] >= db["elevation_m"] else db["name"]
+
+                    c1, c2 = st.columns(2)
+                    with c1:
+                        render_metric_card(da["name"], f"{da['elevation_m']} m", f"{da['latitude']:.3f}°, {da['longitude']:.3f}°")
+                    with c2:
+                        render_metric_card(db["name"], f"{db['elevation_m']} m", f"{db['latitude']:.3f}°, {db['longitude']:.3f}°")
+
+                    st.info(f"**{higher}** is **{diff:.1f} meters** ({diff * 3.28084:.1f} ft) higher above sea level.")
+
+                    chart_df = pd.DataFrame({
+                        "Place": [da["name"], db["name"]],
+                        "Elevation (m)": [da["elevation_m"], db["elevation_m"]]
+                    }).set_index("Place")
+                    st.bar_chart(chart_df)
+                else:
+                    st.error("Could not find one or both places. Please check the spelling.")
+            except Exception as e:
+                st.error(f"Error connecting to FastAPI: {str(e)}")
+
+with tab3:
     st.subheader("Ask Anything About Places, Coordinates & Elevation")
-    user_prompt = st.text_area("Your question", placeholder="e.g., Why does Shimla feel much cooler than Chennai?")
+    user_prompt = st.text_area("Your question", placeholder="e.g., Why does Munnar stay cooler than Kurnool?")
     if st.button("Ask AI", type="primary", use_container_width=True):
         if not user_prompt.strip():
             st.warning("Please enter a question.")
@@ -222,7 +315,7 @@ with tab2:
                     )
                     if response.status_code == 200:
                         res = response.json()
-                        st.caption(f"Model: `{res.get('model', 'unknown')}`")
+                        st.caption(f"AI Model: `{res.get('model', 'unknown')}`")
                         st.markdown('<div class="insight-box">', unsafe_allow_html=True)
                         st.markdown(res["response"])
                         st.markdown('</div>', unsafe_allow_html=True)
