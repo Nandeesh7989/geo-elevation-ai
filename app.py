@@ -44,11 +44,27 @@ st.title("📍 Geo Location & Elevation AI")
 st.caption("Powered by FastAPI + Groq LLM + Streamlit")
 
 try:
-    health = requests.get(f"{BACKEND_URL}/", timeout=5)
-    if health.status_code == 200:
-        st.success("FastAPI Backend: Connected", icon="✅")
+    health = requests.get(f"{BACKEND_URL}/", timeout=3)
+    api_up = health.status_code == 200
 except Exception:
-    st.warning("FastAPI Backend is starting, please wait a moment and try again.")
+    api_up = False
+
+dot_color = "#10b981" if api_up else "#f59e0b"
+bg_color = "rgba(16, 185, 129, 0.1)" if api_up else "rgba(245, 158, 11, 0.1)"
+border_color = "rgba(16, 185, 129, 0.25)" if api_up else "rgba(245, 158, 11, 0.25)"
+label = "FastAPI Online" if api_up else "FastAPI Starting..."
+
+st.markdown(
+    f"""
+    <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;
+                border-radius:999px;background:{bg_color};border:1px solid {border_color};
+                font-size:12px;font-weight:500;color:{dot_color};margin-bottom:12px;">
+        <span style="width:7px;height:7px;border-radius:50%;background:{dot_color};display:inline-block;"></span>
+        {label}
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 tab1, tab2 = st.tabs(["Place Finder", "Ask Geography AI"])
 
