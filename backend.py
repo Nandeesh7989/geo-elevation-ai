@@ -6,8 +6,31 @@ from groq import Groq
 
 app = FastAPI(title="Geo Elevation AI API")
 
-api_key = os.getenv("GROQ_API_KEY", "YOUR_GROQ_API_KEY")
-client = Groq(api_key=api_key)
+def get_client():
+    api_key = os.getenv("GROQ_API_KEY", "")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="GROQ_API_KEY is not set.")
+    return Groq(api_key=api_key)
+
+def pick_chat_model(client):
+    models = client.models.list()
+    all_ids = [m.id for m in models.data]
+    skip_words = ("whisper", "tts", "orpheus", "guard", "embed", "arabic", "playai")
+    chat_models = [m for m in all_ids if not any(w in m.lower() for w in skip_words)]
+    preferred = [
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "qwen/qwen3-32b",
+        "meta-llama/llama-4-scout-17b-16e-instruct",
+        "gemma2-9b-it",
+        "mixtral-8x7b-32768",
+    ]
+    for m in preferred:
+        if m in chat_models:
+            return m
+    return chat_models[0] if chat_models else None
 
 class PlaceRequest(BaseModel):
     place_name: str
@@ -50,6 +73,11 @@ def health_check():
 @app.post("/geo-info")
 def get_geo_info(data: PlaceRequest):
     try:
+        client = get_client()
+        active_model = pick_chat_model(client)
+        if not active_model:
+            raise HTTPException(status_code=500, detail="No chat models available for this Groq key.")
+
         geo = fetch_geo_data(data.place_name)
 
         prompt = (
@@ -64,7 +92,7 @@ def get_geo_info(data: PlaceRequest):
         )
 
         completion = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model=active_model,
             messages=[
                 {"role": "system", "content": "You are a concise geography and elevation assistant."},
                 {"role": "user", "content": prompt}
@@ -73,6 +101,7 @@ def get_geo_info(data: PlaceRequest):
             max_tokens=300
         )
 
+        geo["model"] = active_model
         geo["ai_insight"] = completion.choices[0].message.content
         return geo
     except HTTPException:
@@ -83,8 +112,13 @@ def get_geo_info(data: PlaceRequest):
 @app.post("/ask-llm")
 def ask_llm(query: ChatRequest):
     try:
+        client = get_client()
+        active_model = pick_chat_model(client)
+        if not active_model:
+            raise HTTPException(status_code=500, detail="No chat models available for this Groq key.")
+
         completion = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model=active_model,
             messages=[
                 {"role": "system", "content": "You are a helpful geography AI assistant. Keep answers clear and brief."},
                 {"role": "user", "content": query.prompt}
@@ -92,6 +126,8 @@ def ask_llm(query: ChatRequest):
             temperature=0.6,
             max_tokens=300
         )
-        return {"response": completion.choices[0].message.content}
+        return {"model": active_model, "response": completion.choices[0].message.content}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
