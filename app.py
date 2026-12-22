@@ -69,7 +69,7 @@ with tab1:
                             "3. One interesting fact or travel tip"
                         )
                         completion = client.chat.completions.create(
-                           model = ("llama-3.3-70b-versatile",),
+                           model="llama-3.3-70b-versatile",
                             messages=[
                                 {"role": "system", "content": "You are a concise geography and elevation assistant."},
                                 {"role": "user", "content": prompt}
