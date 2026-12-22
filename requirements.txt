@@ -1,4 +1,7 @@
+fastapi
+uvicorn
 streamlit
 requests
 groq
+pydantic
 pandas
