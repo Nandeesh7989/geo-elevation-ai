@@ -43,6 +43,19 @@ def get_altitude_tier(elevation_m):
     else:
         return "High Altitude / Alpine", "#f87171"
 
+def get_aqi_label(aqi):
+    if aqi is None:
+        return "N/A"
+    if aqi <= 50:
+        return "Good"
+    elif aqi <= 100:
+        return "Moderate"
+    elif aqi <= 150:
+        return "Sensitive"
+    elif aqi <= 200:
+        return "Unhealthy"
+    return "Very Unhealthy"
+
 def render_metric_card(label, value, sub=""):
     sub_html = f'<div class="metric-sub">{sub}</div>' if sub else ""
     st.markdown(
@@ -121,7 +134,7 @@ st.markdown(
             background: rgba(128, 128, 128, 0.07);
             border: 1px solid rgba(128, 128, 128, 0.18);
             border-radius: 16px;
-            padding: 16px 14px;
+            padding: 15px 12px;
             text-align: center;
             backdrop-filter: blur(8px);
             margin-bottom: 12px;
@@ -134,7 +147,7 @@ st.markdown(
             margin-bottom: 4px;
         }}
         .metric-value {{
-            font-size: 1.5rem;
+            font-size: 1.45rem;
             font-weight: 700;
             letter-spacing: -0.02em;
         }}
@@ -178,14 +191,14 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.caption("Discover exact latitude, longitude, sea-level elevation, and AI-powered terrain insights.")
+st.caption("Elevation, live weather, air quality, seismic history & AI disaster-risk insights.")
 
 if "selected_place" not in st.session_state:
     st.session_state.selected_place = "Munnar"
 if "history" not in st.session_state:
     st.session_state.history = []
 
-tab1, tab2, tab3 = st.tabs(["Place Finder", "Compare Elevation", "Ask Geography AI"])
+tab1, tab2, tab3 = st.tabs(["Place Finder & Risk", "Compare Elevation", "Ask Geography AI"])
 
 with tab1:
     st.caption("Nature & Hill Stations")
@@ -213,22 +226,25 @@ with tab1:
     place_name = st.text_input("Enter any city, hill station, or place", value=st.session_state.selected_place)
     st.session_state.selected_place = place_name
 
-    if st.button("Get Location & Elevation", type="primary", use_container_width=True):
+    if st.button("Analyze Location & Risk", type="primary", use_container_width=True):
         if not place_name.strip():
             st.warning("Please enter a place name.")
         else:
-            with st.spinner("Fetching coordinates and AI insights via FastAPI..."):
+            with st.spinner("Fetching elevation, weather, AQI, USGS seismic history & AI risk via FastAPI..."):
                 try:
                     response = requests.post(
                         f"{BACKEND_URL}/geo-info",
                         json={"place_name": place_name},
-                        timeout=30
+                        timeout=40,
                     )
                     if response.status_code == 200:
                         data = response.json()
                         elev_m = data["elevation_m"]
                         elev_ft = round(elev_m * 3.28084, 1)
                         tier_label, tier_color = get_altitude_tier(elev_m)
+                        weather = data.get("weather", {})
+                        aqi = data.get("aqi", {})
+                        quakes = data.get("earthquakes", {})
 
                         entry = f"{data['name']} ({elev_m} m)"
                         if entry not in st.session_state.history:
@@ -250,11 +266,41 @@ with tab1:
                         with col3:
                             render_metric_card("Sea-Level Height", f"{elev_m} m", f"{elev_ft} ft above MSL")
 
+                        st.markdown("#### Live Weather & Air Quality")
+                        w1, w2, w3, w4 = st.columns(4)
+                        with w1:
+                            temp = weather.get("temperature_c")
+                            render_metric_card("Temp", f"{temp}°C" if temp is not None else "N/A", "Current")
+                        with w2:
+                            hum = weather.get("humidity")
+                            render_metric_card("Humidity", f"{hum}%" if hum is not None else "N/A", "Relative")
+                        with w3:
+                            wind = weather.get("wind_kmh")
+                            render_metric_card("Wind", f"{wind} km/h" if wind is not None else "N/A", "10m speed")
+                        with w4:
+                            us_aqi = aqi.get("us_aqi")
+                            render_metric_card("US AQI", f"{us_aqi}" if us_aqi is not None else "N/A", get_aqi_label(us_aqi))
+
                         map_df = pd.DataFrame({"lat": [data["latitude"]], "lon": [data["longitude"]]})
-                        st.map(map_df, zoom=10)
+                        st.map(map_df, zoom=9)
+
+                        st.markdown(f"#### Seismic History (Past {quakes.get('years', 5)} Years · {quakes.get('radius_km', 250)} km radius)")
+                        q1, q2 = st.columns(2)
+                        with q1:
+                            render_metric_card("Recorded Quakes", str(quakes.get("count", 0)), "Magnitude >= 2.5 (USGS)")
+                        with q2:
+                            max_m = quakes.get("max_magnitude", 0.0)
+                            render_metric_card("Max Magnitude", f"{max_m:.1f}" if max_m else "None", "Highest recorded")
+
+                        events = quakes.get("events", [])
+                        if events:
+                            q_df = pd.DataFrame(events)[["date", "magnitude", "depth_km", "place"]]
+                            st.dataframe(q_df, use_container_width=True, hide_index=True)
+                        else:
+                            st.success("No recorded earthquakes (M >= 2.5) within 250 km in the past 5 years.")
 
                         st.markdown('<div class="insight-box">', unsafe_allow_html=True)
-                        st.markdown("#### AI Geographic Insight")
+                        st.markdown("#### AI Terrain & Disaster Risk Assessment")
                         st.markdown(data["ai_insight"])
                         st.markdown('</div>', unsafe_allow_html=True)
                     else:
@@ -274,8 +320,8 @@ with tab2:
     if st.button("Compare Elevations", type="primary", use_container_width=True):
         with st.spinner("Comparing via FastAPI..."):
             try:
-                res_a = requests.post(f"{BACKEND_URL}/geo-info", json={"place_name": place_a}, timeout=30)
-                res_b = requests.post(f"{BACKEND_URL}/geo-info", json={"place_name": place_b}, timeout=30)
+                res_a = requests.post(f"{BACKEND_URL}/geo-info", json={"place_name": place_a}, timeout=40)
+                res_b = requests.post(f"{BACKEND_URL}/geo-info", json={"place_name": place_b}, timeout=40)
                 if res_a.status_code == 200 and res_b.status_code == 200:
                     da, db = res_a.json(), res_b.json()
                     diff = abs(da["elevation_m"] - db["elevation_m"])
@@ -291,7 +337,7 @@ with tab2:
 
                     chart_df = pd.DataFrame({
                         "Place": [da["name"], db["name"]],
-                        "Elevation (m)": [da["elevation_m"], db["elevation_m"]]
+                        "Elevation (m)": [da["elevation_m"], db["elevation_m"]],
                     }).set_index("Place")
                     st.bar_chart(chart_df)
                 else:
@@ -300,8 +346,8 @@ with tab2:
                 st.error(f"Error connecting to FastAPI: {str(e)}")
 
 with tab3:
-    st.subheader("Ask Anything About Places, Coordinates & Elevation")
-    user_prompt = st.text_area("Your question", placeholder="e.g., Why does Munnar stay cooler than Kurnool?")
+    st.subheader("Ask Anything About Geography, Climate & Disasters")
+    user_prompt = st.text_area("Your question", placeholder="e.g., Why is Leh more prone to flash floods than Bengaluru?")
     if st.button("Ask AI", type="primary", use_container_width=True):
         if not user_prompt.strip():
             st.warning("Please enter a question.")
@@ -311,7 +357,7 @@ with tab3:
                     response = requests.post(
                         f"{BACKEND_URL}/ask-llm",
                         json={"prompt": user_prompt},
-                        timeout=30
+                        timeout=30,
                     )
                     if response.status_code == 200:
                         res = response.json()
@@ -325,6 +371,6 @@ with tab3:
                     st.error(f"Error connecting to FastAPI: {str(e)}")
 
 st.markdown(
-    '<div class="footer">FastAPI · Groq LLM · Open-Meteo · Streamlit</div>',
+    '<div class="footer">FastAPI · Groq LLM · Open-Meteo · USGS Earthquake API · Streamlit</div>',
     unsafe_allow_html=True,
 )
