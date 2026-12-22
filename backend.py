@@ -7,6 +7,16 @@ from groq import Groq
 
 app = FastAPI(title="Geo Elevation AI API")
 
+PLACE_ALIASES = {
+    "coorg": "Madikeri",
+    "kodagu": "Madikeri",
+    "rayalaseema": "Kurnool",
+    "coastal andhra": "Visakhapatnam",
+    "telangana": "Hyderabad",
+    "malnad": "Chikmagalur",
+    "bangalore": "Bengaluru",
+}
+
 def get_client():
     api_key = os.getenv("GROQ_API_KEY", "")
     if not api_key:
@@ -40,8 +50,11 @@ class ChatRequest(BaseModel):
     prompt: str
 
 def fetch_geo_data(place_name: str):
+    clean_name = place_name.strip()
+    search_name = PLACE_ALIASES.get(clean_name.lower(), clean_name)
+
     geo_url = "https://geocoding-api.open-meteo.com/v1/search"
-    geo_res = requests.get(geo_url, params={"name": place_name, "count": 1}, timeout=15)
+    geo_res = requests.get(geo_url, params={"name": search_name, "count": 1}, timeout=15)
     geo_res.raise_for_status()
     geo_json = geo_res.json()
 
@@ -52,14 +65,19 @@ def fetch_geo_data(place_name: str):
     lat = top["latitude"]
     lon = top["longitude"]
 
-    elev_url = "https://api.open-meteo.com/v1/elevation"
-    elev_res = requests.get(elev_url, params={"latitude": lat, "longitude": lon}, timeout=15)
-    elev_res.raise_for_status()
-    elev_json = elev_res.json()
-    elevation = elev_json["elevation"][0] if elev_json.get("elevation") else top.get("elevation", 0.0)
+    elevation = top.get("elevation", 0.0)
+    try:
+        elev_url = "https://api.open-meteo.com/v1/elevation"
+        elev_res = requests.get(elev_url, params={"latitude": lat, "longitude": lon}, timeout=8)
+        if elev_res.status_code == 200:
+            elev_json = elev_res.json()
+            if elev_json.get("elevation"):
+                elevation = elev_json["elevation"][0]
+    except Exception:
+        pass
 
     return {
-        "name": top.get("name", place_name),
+        "name": top.get("name", search_name),
         "admin1": top.get("admin1", ""),
         "country": top.get("country", ""),
         "latitude": lat,
