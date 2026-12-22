@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta, timezone
 import requests
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -63,8 +64,93 @@ def fetch_geo_data(place_name: str):
         "country": top.get("country", ""),
         "latitude": lat,
         "longitude": lon,
-        "elevation_m": elevation
+        "elevation_m": elevation,
     }
+
+def fetch_weather(lat: float, lon: float):
+    try:
+        url = "https://api.open-meteo.com/v1/forecast"
+        params = {
+            "latitude": lat,
+            "longitude": lon,
+            "current": "temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m",
+            "timezone": "auto",
+        }
+        res = requests.get(url, params=params, timeout=10)
+        res.raise_for_status()
+        cur = res.json().get("current", {})
+        return {
+            "temperature_c": cur.get("temperature_2m"),
+            "humidity": cur.get("relative_humidity_2m"),
+            "precipitation_mm": cur.get("precipitation"),
+            "wind_kmh": cur.get("wind_speed_10m"),
+        }
+    except Exception:
+        return {}
+
+def fetch_aqi(lat: float, lon: float):
+    try:
+        url = "https://air-quality-api.open-meteo.com/v1/air-quality"
+        params = {
+            "latitude": lat,
+            "longitude": lon,
+            "current": "us_aqi,pm2_5,pm10",
+            "timezone": "auto",
+        }
+        res = requests.get(url, params=params, timeout=10)
+        res.raise_for_status()
+        cur = res.json().get("current", {})
+        return {
+            "us_aqi": cur.get("us_aqi"),
+            "pm2_5": cur.get("pm2_5"),
+            "pm10": cur.get("pm10"),
+        }
+    except Exception:
+        return {}
+
+def fetch_earthquakes(lat: float, lon: float, radius_km: int = 250, years: int = 5):
+    try:
+        end_dt = datetime.now(timezone.utc)
+        start_dt = end_dt - timedelta(days=365 * years)
+        url = "https://earthquake.usgs.gov/fdsnws/event/1/query"
+        params = {
+            "format": "geojson",
+            "starttime": start_dt.strftime("%Y-%m-%d"),
+            "endtime": end_dt.strftime("%Y-%m-%d"),
+            "latitude": lat,
+            "longitude": lon,
+            "maxradiuskm": radius_km,
+            "minmagnitude": 2.5,
+            "orderby": "time",
+            "limit": 10,
+        }
+        res = requests.get(url, params=params, timeout=12)
+        res.raise_for_status()
+        features = res.json().get("features", [])
+        quakes = []
+        for f in features:
+            props = f.get("properties", {})
+            coords = f.get("geometry", {}).get("coordinates", [None, None, None])
+            ts = props.get("time")
+            date_str = datetime.fromtimestamp(ts / 1000, tz=timezone.utc).strftime("%Y-%m-%d") if ts else "N/A"
+            quakes.append({
+                "date": date_str,
+                "magnitude": props.get("mag"),
+                "place": props.get("place", "Unknown"),
+                "depth_km": round(coords[2], 1) if coords[2] is not None else None,
+                "lat": coords[1],
+                "lon": coords[0],
+            })
+        max_mag = max((q["magnitude"] for q in quakes if q["magnitude"] is not None), default=0.0)
+        return {
+            "count": len(quakes),
+            "max_magnitude": max_mag,
+            "radius_km": radius_km,
+            "years": years,
+            "events": quakes,
+        }
+    except Exception:
+        return {"count": 0, "max_magnitude": 0.0, "radius_km": radius_km, "years": years, "events": []}
 
 @app.get("/")
 def health_check():
@@ -79,29 +165,38 @@ def get_geo_info(data: PlaceRequest):
             raise HTTPException(status_code=500, detail="No chat models available for this Groq key.")
 
         geo = fetch_geo_data(data.place_name)
+        weather = fetch_weather(geo["latitude"], geo["longitude"])
+        aqi = fetch_aqi(geo["latitude"], geo["longitude"])
+        earthquakes = fetch_earthquakes(geo["latitude"], geo["longitude"])
 
         prompt = (
             f"Place: {geo['name']}, {geo['admin1']}, {geo['country']}\n"
-            f"Latitude: {geo['latitude']}\n"
-            f"Longitude: {geo['longitude']}\n"
-            f"Elevation above sea level: {geo['elevation_m']} meters\n\n"
-            "Give a concise summary covering:\n"
-            "1. Terrain/altitude characteristic based on this sea-level height\n"
-            "2. Climate or geographic significance\n"
-            "3. One interesting fact or travel tip"
+            f"Coordinates: {geo['latitude']}, {geo['longitude']}\n"
+            f"Elevation above sea level: {geo['elevation_m']} meters\n"
+            f"Current Weather: {weather}\n"
+            f"Air Quality: {aqi}\n"
+            f"Earthquakes in past {earthquakes['years']} years within {earthquakes['radius_km']} km: "
+            f"{earthquakes['count']} events, max magnitude {earthquakes['max_magnitude']}\n\n"
+            "Provide a clear, concise response with these sections:\n"
+            "1. **Terrain & Climate Profile**: Based on elevation and coordinates.\n"
+            "2. **Disaster Risk Assessment**: Overall risk level (Low/Moderate/High) covering flood/cyclone, landslide, heatwave, and seismic risk.\n"
+            "3. **Safety & Travel Tip**: One practical tip and best season to visit."
         )
 
         completion = client.chat.completions.create(
             model=active_model,
             messages=[
-                {"role": "system", "content": "You are a concise geography and elevation assistant."},
-                {"role": "user", "content": prompt}
+                {"role": "system", "content": "You are a concise geography, climate, and disaster-risk AI assistant."},
+                {"role": "user", "content": prompt},
             ],
-            temperature=0.5,
-            max_tokens=300
+            temperature=0.45,
+            max_tokens=380,
         )
 
         geo["model"] = active_model
+        geo["weather"] = weather
+        geo["aqi"] = aqi
+        geo["earthquakes"] = earthquakes
         geo["ai_insight"] = completion.choices[0].message.content
         return geo
     except HTTPException:
@@ -120,11 +215,11 @@ def ask_llm(query: ChatRequest):
         completion = client.chat.completions.create(
             model=active_model,
             messages=[
-                {"role": "system", "content": "You are a helpful geography AI assistant. Keep answers clear and brief."},
-                {"role": "user", "content": query.prompt}
+                {"role": "system", "content": "You are a helpful geography and disaster-risk AI assistant. Keep answers clear and brief."},
+                {"role": "user", "content": query.prompt},
             ],
             temperature=0.6,
-            max_tokens=300
+            max_tokens=320,
         )
         return {"model": active_model, "response": completion.choices[0].message.content}
     except HTTPException:
