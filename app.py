@@ -15,6 +15,29 @@ if not api_key:
 
 client = Groq(api_key=api_key)
 
+@st.cache_data(ttl=300)
+def get_available_model(_client):
+    models = _client.models.list()
+    model_ids = [m.id for m in models.data]
+    preferred = [
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+        "llama3-8b-8192",
+        "gemma2-9b-it",
+        "mixtral-8x7b-32768",
+    ]
+    for m in preferred:
+        if m in model_ids:
+            return m
+    return model_ids[0] if model_ids else None
+
+active_model = get_available_model(client)
+if not active_model:
+    st.error("No models are available for this Groq API key.")
+    st.stop()
+
+st.caption(f"Using model: `{active_model}`")
+
 def fetch_geo_data(place_name: str):
     geo_url = "https://geocoding-api.open-meteo.com/v1/search"
     geo_res = requests.get(geo_url, params={"name": place_name, "count": 1}, timeout=15)
@@ -69,7 +92,7 @@ with tab1:
                             "3. One interesting fact or travel tip"
                         )
                         completion = client.chat.completions.create(
-                           model="llama-3.3-70b-versatile",
+                            model=active_model,
                             messages=[
                                 {"role": "system", "content": "You are a concise geography and elevation assistant."},
                                 {"role": "user", "content": prompt}
@@ -102,7 +125,7 @@ with tab2:
             with st.spinner("Thinking..."):
                 try:
                     completion = client.chat.completions.create(
-                        model="llama-3.1-8b-instant",
+                        model=active_model,
                         messages=[
                             {"role": "system", "content": "You are a helpful geography AI assistant. Keep answers clear and brief."},
                             {"role": "user", "content": user_prompt}
