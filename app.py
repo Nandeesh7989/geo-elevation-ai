@@ -18,22 +18,27 @@ client = Groq(api_key=api_key)
 @st.cache_data(ttl=300)
 def get_available_model(_client):
     models = _client.models.list()
-    model_ids = [m.id for m in models.data]
+    all_ids = [m.id for m in models.data]
+    skip_words = ("whisper", "tts", "orpheus", "guard", "embed", "arabic", "playai")
+    chat_models = [m for m in all_ids if not any(w in m.lower() for w in skip_words)]
     preferred = [
         "llama-3.3-70b-versatile",
         "llama-3.1-8b-instant",
-        "llama3-8b-8192",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "qwen/qwen3-32b",
+        "meta-llama/llama-4-scout-17b-16e-instruct",
         "gemma2-9b-it",
         "mixtral-8x7b-32768",
     ]
     for m in preferred:
-        if m in model_ids:
+        if m in chat_models:
             return m
-    return model_ids[0] if model_ids else None
+    return chat_models[0] if chat_models else None
 
 active_model = get_available_model(client)
 if not active_model:
-    st.error("No models are available for this Groq API key.")
+    st.error("No chat models are available for this Groq API key.")
     st.stop()
 
 st.caption(f"Using model: `{active_model}`")
