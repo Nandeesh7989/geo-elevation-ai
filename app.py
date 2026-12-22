@@ -69,7 +69,7 @@ def render_metric_card(label, value, sub=""):
         unsafe_allow_html=True,
     )
 
-st.set_page_config(page_title="Geo Elevation AI", page_icon="📍", layout="centered")
+st.set_page_config(page_title="GeoPulse | Real-Time Geo Intelligence", page_icon="🌍", layout="centered")
 
 api_key = st.secrets.get("GROQ_API_KEY", os.getenv("GROQ_API_KEY", ""))
 if not api_key:
@@ -106,10 +106,19 @@ st.markdown(
             margin-bottom: 4px;
         }}
         .hero-title {{
-            font-size: 2.1rem;
+            font-size: 2.3rem;
             font-weight: 800;
-            letter-spacing: -0.03em;
+            letter-spacing: -0.04em;
             margin: 0;
+            background: linear-gradient(90deg, #38bdf8, #818cf8, #34d399);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }}
+        .hero-subtitle {{
+            font-size: 0.95rem;
+            opacity: 0.72;
+            margin-top: 2px;
+            margin-bottom: 16px;
         }}
         .status-pill {{
             display: inline-flex;
@@ -182,16 +191,18 @@ st.markdown(
         }}
     </style>
     <div class="hero-header">
-        <div class="hero-title">📍 Geo Elevation AI</div>
+        <div class="hero-title">🌍 GeoPulse</div>
         <div class="status-pill">
             <span class="status-dot"></span>
             {label}
         </div>
     </div>
+    <div class="hero-subtitle">
+        Real-Time Elevation, Climate &amp; Seismic Intelligence
+    </div>
     """,
     unsafe_allow_html=True,
 )
-st.caption("Elevation, live weather, air quality, seismic history & AI disaster-risk insights.")
 
 if "selected_place" not in st.session_state:
     st.session_state.selected_place = "Munnar"
@@ -382,6 +393,6 @@ with tab3:
                     st.error(f"Error connecting to FastAPI: {str(e)}")
 
 st.markdown(
-    '<div class="footer">FastAPI · Groq LLM · Open-Meteo · USGS Earthquake API · Streamlit</div>',
+    '<div class="footer">GeoPulse · FastAPI · Groq LLM · Open-Meteo · USGS Earthquake API · Streamlit</div>',
     unsafe_allow_html=True,
 )
