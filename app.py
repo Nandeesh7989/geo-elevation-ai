@@ -206,22 +206,33 @@ with tab1:
     if n1.button("Munnar", use_container_width=True):
         st.session_state.selected_place = "Munnar"
     if n2.button("Coorg", use_container_width=True):
-        st.session_state.selected_place = "Coorg"
+        st.session_state.selected_place = "Madikeri"
     if n3.button("Leh", use_container_width=True):
         st.session_state.selected_place = "Leh"
     if n4.button("Manali", use_container_width=True):
         st.session_state.selected_place = "Manali"
 
-    st.caption("Pleasant Climate & Regions")
+    st.caption("Pleasant Climate Cities")
     c1, c2, c3, c4 = st.columns(4)
     if c1.button("Bengaluru", use_container_width=True):
         st.session_state.selected_place = "Bengaluru"
-    if c2.button("Araku Valley", use_container_width=True):
-        st.session_state.selected_place = "Araku Valley"
-    if c3.button("Rayalaseema", use_container_width=True):
-        st.session_state.selected_place = "Kurnool"
-    if c4.button("Ooty", use_container_width=True):
+    if c2.button("Ooty", use_container_width=True):
         st.session_state.selected_place = "Ooty"
+    if c3.button("Araku Valley", use_container_width=True):
+        st.session_state.selected_place = "Araku Valley"
+    if c4.button("Shillong", use_container_width=True):
+        st.session_state.selected_place = "Shillong"
+
+    st.caption("Regions")
+    r1, r2, r3, r4 = st.columns(4)
+    if r1.button("Rayalaseema", use_container_width=True):
+        st.session_state.selected_place = "Kurnool"
+    if r2.button("Coastal Andhra", use_container_width=True):
+        st.session_state.selected_place = "Visakhapatnam"
+    if r3.button("Telangana", use_container_width=True):
+        st.session_state.selected_place = "Hyderabad"
+    if r4.button("Malnad", use_container_width=True):
+        st.session_state.selected_place = "Chikmagalur"
 
     place_name = st.text_input("Enter any city, hill station, or place", value=st.session_state.selected_place)
     st.session_state.selected_place = place_name
